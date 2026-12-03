@@ -6,6 +6,7 @@
 use super::*;
 use crate::machine::Effects;
 use super::scroll_wheel::WheelCurve;
+use super::track::TrackCurve;
 
 /// What moves a viewport's vertical offset, one motion at a time, so it can't follow its
 /// bottom while it glides, or coast while a glide carries it, with the hand latches that belong
@@ -22,6 +23,8 @@ pub(in crate::runtime) enum ScrollMode {
     Glide { v: f32, to: GlideTo, hand: Hand },
     /// Easing to where a notched mouse wheel sent it (`runtime/scroll/wheel.rs`).
     Wheel { curve: WheelCurve, hand: Hand },
+    /// Following a trackpad's deltas, resampled to the frames (`runtime/scroll/track.rs`).
+    Track { curve: TrackCurve, hand: Hand },
 }
 
 /// The hand latches a mode carries from frame to frame, whatever moves the offset.
@@ -93,14 +96,14 @@ impl ScrollMode {
     pub(in crate::runtime) fn hand(self) -> Hand {
         match self {
             ScrollMode::Rest(hand) | ScrollMode::Pinned(hand) => hand,
-            ScrollMode::Momentum { hand, .. } | ScrollMode::Glide { hand, .. } | ScrollMode::Wheel { hand, .. } => hand,
+            ScrollMode::Momentum { hand, .. } | ScrollMode::Glide { hand, .. } | ScrollMode::Wheel { hand, .. } | ScrollMode::Track { hand, .. } => hand,
         }
     }
 
     fn hand_mut(&mut self) -> &mut Hand {
         match self {
             ScrollMode::Rest(hand) | ScrollMode::Pinned(hand) => hand,
-            ScrollMode::Momentum { hand, .. } | ScrollMode::Glide { hand, .. } | ScrollMode::Wheel { hand, .. } => hand,
+            ScrollMode::Momentum { hand, .. } | ScrollMode::Glide { hand, .. } | ScrollMode::Wheel { hand, .. } | ScrollMode::Track { hand, .. } => hand,
         }
     }
 
@@ -135,6 +138,19 @@ impl ScrollMode {
     /// The same mode easing on a wheel's `curve`, keeping the hand's latches.
     pub(in crate::runtime) fn to_wheel(self, curve: WheelCurve) -> Self {
         ScrollMode::Wheel { curve, hand: self.hand() }
+    }
+
+    /// The same mode following a trackpad's resampled `curve`, keeping the hand's latches.
+    pub(in crate::runtime) fn to_track(self, curve: TrackCurve) -> Self {
+        ScrollMode::Track { curve, hand: self.hand() }
+    }
+
+    /// The trackpad's resampled path, while it's followed.
+    pub(in crate::runtime) fn track(self) -> Option<TrackCurve> {
+        match self {
+            ScrollMode::Track { curve, .. } => Some(curve),
+            _ => None,
+        }
     }
 
     /// The wheel's ease, while one runs.

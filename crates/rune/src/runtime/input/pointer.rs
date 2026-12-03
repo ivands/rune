@@ -852,8 +852,35 @@ impl RuntimeCore {
     pub(in crate::runtime) fn wheel_from(&mut self, x: f32, y: f32, dy: f32, mods: crate::Mods, phased: bool, momentum: bool, start: crate::runtime::gesture_dispatch::WheelStart) {
         self.scroll_input_begins();
         let Some(WheelPick { now, id, held, stick }) = self.wheel_run(x, y, dy, mods, phased, start) else { return };
+        // In a window, a trackpad's deltas (and its momentum's) are resampled to the frames
+        // (`runtime/scroll/track.rs`): each adds to the fingers' path, when it happened, and the
+        // frame step shows the path evenly. Headless, and with `RUNE_SCROLL_RESAMPLE_MS=0`, each
+        // moves the viewport at once.
+        let delay = scroll_track::delay();
+        let resample = delay > 0.0 && self.wall_start.is_some() && (phased || momentum);
+        let at = self.input_clock();
         let Some(st) = self.scroll.scrolls.get_mut(&id) else { return };
         st.fold_slack();
+        if resample {
+            // From where the viewport shows, a frame before this delta: its first frame moves
+            // part of the way, as the next ones do.
+            let mut curve = st.mode.track().unwrap_or_else(|| scroll_track::TrackCurve::from(at - 1.0 / 120.0, st.offset, delay));
+            curve.follow(st.offset);
+            let before = curve.target();
+            let to = (before - f64::from(dy)).clamp(0.0, st.max);
+            curve.momentum = momentum;
+            curve.push(at, to);
+            st.mode = st.mode.to_track(curve);
+            st.moved();
+            let moved = to != before;
+            if moved {
+                st.note_source(if momentum { crate::ScrollSource::Momentum } else { crate::ScrollSource::Direct });
+            }
+            log_event!(self, "wheel-track {dy:.1}");
+            if moved { self.pointer.scroll_cancels_press(&self.tree, id); }
+            self.scroll.ran_wheel_vertical(id, now, x, y, dy, mods, phased, moved, held);
+            return;
+        }
         let before = st.offset;
         st.offset = (st.offset - f64::from(dy)).clamp(0.0, st.max);
         st.moved();

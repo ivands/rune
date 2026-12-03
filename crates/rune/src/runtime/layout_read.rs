@@ -676,6 +676,7 @@ impl RuntimeCore {
                     || st.coast().abs() > 1.0
                     || st.glide().is_some()
                     || st.mode.wheel().is_some()
+                    || st.mode.track().is_some()
                     || st.x.coast().abs() > 1.0
                     || st.x.carried()
             })

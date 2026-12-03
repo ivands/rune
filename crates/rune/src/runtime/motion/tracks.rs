@@ -760,6 +760,8 @@ impl RuntimeCore {
         let scale = f64::from(self.env.scale * self.zoom());
         // Motion reduced mid-ease: a wheel's ease lands where it was going, at once.
         let land_wheels = !self.wheel_glides();
+        // The input clock a trackpad's resampled path is read at (`runtime/scroll/track.rs`).
+        let now = self.now_clock();
         let mut moving = false;
         let lists = self.node_lists();
         for &i in &lists.scrolls {
@@ -828,6 +830,18 @@ impl RuntimeCore {
                     // the end growing under it restarts its segment every frame a reply grows.
                     let pins = sp.stick_bottom && curve.to_end() && st.offset == st.max;
                     if curve.done() || pins { st.land(sp.stick_bottom) } else { st.mode = st.mode.to_wheel(curve); moving = true; }
+                }
+                ScrollMode::Track { mut curve, .. } => {
+                    let before = st.offset;
+                    curve.follow(st.offset);
+                    // On whole device pixels, as a wheel's ease is (above).
+                    st.offset = scroll_wheel::on_grid_or_end(curve.value(now).clamp(0.0, st.max), st.max, scale);
+                    curve.applied(st.offset);
+                    st.moved();
+                    if (st.offset - before).abs() > 1e-6 {
+                        st.note_source(if curve.momentum { crate::ScrollSource::Momentum } else { crate::ScrollSource::Direct });
+                    }
+                    if curve.done(now) { st.land(sp.stick_bottom) } else { st.mode = st.mode.to_track(curve); moving = true; }
                 }
                 ScrollMode::Pinned(_) | ScrollMode::Rest(_) => {}
             }

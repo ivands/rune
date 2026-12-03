@@ -268,7 +268,7 @@ impl ScrollState {
     /// A hand, its momentum or a glide is moving the content this frame: what
     /// [`ElementInfo::scrolling`](crate::ElementInfo) reports for everything inside.
     pub(crate) fn moving(&self) -> bool {
-        self.scrolling() || self.glide().is_some() || self.mode.wheel().is_some() || self.x.carried()
+        self.scrolling() || self.glide().is_some() || self.mode.wheel().is_some() || self.mode.track().is_some() || self.x.carried()
     }
 
     /// It follows its content's bottom.
@@ -341,7 +341,7 @@ impl ScrollState {
     /// An app's keep moved the offset (rows above measured, an anchor held what's on screen): a
     /// wheel's ease goes on, moved with it on its next step (`WheelCurve::follow`), as Chromium's
     /// `ApplyAdjustment` moves a running smooth scroll; anything else lands as `Self::land` does.
-    pub(in crate::runtime) fn keep_land(&mut self, stick: bool) { if self.mode.wheel().is_none() { self.land(stick) } }
+    pub(in crate::runtime) fn keep_land(&mut self, stick: bool) { if self.mode.wheel().is_none() && self.mode.track().is_none() { self.land(stick) } }
 
     pub(in crate::runtime) fn land(&mut self, stick: bool) {
         if stick && self.offset >= self.max - 0.5 { self.pin() } else { let _ = mode::step(&mut self.mode, mode::Event::Rest); }
