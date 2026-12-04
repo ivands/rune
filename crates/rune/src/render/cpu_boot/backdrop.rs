@@ -239,7 +239,7 @@ fn down13(s: impl Fn([f32; 2]) -> [f32; 4]) -> [f32; 4] {
 pub(super) fn composite(b: &Blurred, i: &Instance, clip: &Clip, p: [f32; 2]) -> [f32; 4] {
     let half = [i.rect[2] * 0.5, i.rect[3] * 0.5];
     let d = sd_rounded([p[0] - i.rect[0] - half[0], p[1] - i.rect[1] - half[1]], half, i.radii);
-    let cov = (0.5 - d).clamp(0.0, 1.0) * clip.alpha(p) * i.fill[3];
+    let cov = (0.5 - d).clamp(0.0, 1.0) * clip.alpha(p) * i.fill[3] * (1.0 - super::super::backdrop_blur::hole_coverage(i, p));
     let col = b.up.sample([(p[0] - b.place[0]) / b.place[2], (p[1] - b.place[1]) / b.place[3]]);
     col.map(|v| v * cov)
 }

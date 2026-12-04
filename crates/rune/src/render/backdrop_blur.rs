@@ -61,6 +61,64 @@ pub(in crate::render) struct Plan {
     pub origin: [f32; 2],
     /// Minimum level-0 pyramid size in half-resolution texels (a positive multiple of `STEP`).
     pub size: [u32; 2],
+    /// How far the blur reaches, in window device pixels.
+    pub reach: f32,
+}
+
+/// A record's hole (`El::backdrop_blur_hole`) in window device pixels `[x0, y0, x1, y1]` and
+/// its largest corner radius, when it has one.
+pub(in crate::render) fn hole(i: &Instance) -> Option<([f32; 4], f32)> {
+    let h = i.uv;
+    (h[2] > 0.0 && h[3] > 0.0).then(|| ([h[0], h[1], h[0] + h[2], h[1] + h[3]], i.border.iter().fold(0.0f32, |a, &r| a.max(r.abs()))))
+}
+
+/// How much of window pixel `p` a record's hole covers (0 outside it, 1 inside), as the
+/// composite shader works it out.
+pub(in crate::render) fn hole_coverage(i: &Instance, p: [f32; 2]) -> f32 {
+    let h = i.uv;
+    if h[2] <= 0.0 || h[3] <= 0.0 { return 0.0; }
+    let half = [h[2] * 0.5, h[3] * 0.5];
+    let q = [p[0] - h[0] - half[0], p[1] - h[1] - half[1]];
+    // Its corner's radius (top-left, top-right, bottom-right, bottom-left), as `sd_rounded`.
+    let r = i.border[if q[0] > 0.0 { if q[1] > 0.0 { 2 } else { 1 } } else if q[1] > 0.0 { 3 } else { 0 }].abs().min(half[0].min(half[1]));
+    let e = [q[0].abs() - half[0] + r, q[1].abs() - half[1] + r];
+    let d = e[0].max(e[1]).min(0.0) + (e[0].max(0.0).powi(2) + e[1].max(0.0).powi(2)).sqrt() - r;
+    (0.5 - d).clamp(0.0, 1.0)
+}
+
+/// `area` (`[x0, y0, x1, y1]`) less the inside of `hole` drawn in by `inset` on every side: up
+/// to four bands around it that don't overlap (all of `area` when there's no hole, or nothing
+/// of it is left inside). What a record blurs and composites, so a hole's inside costs nothing.
+pub(in crate::render) fn bands(area: [f32; 4], hole: Option<([f32; 4], f32)>, inset: f32) -> ([[f32; 4]; 4], usize) {
+    let mut out = [[0.0; 4]; 4];
+    // Drawn in only where the hole has an edge inside the area: one at or past the area's
+    // edge (an L's, a frame's) leaves nothing beyond it to blur.
+    let inner = hole.map(|(h, r)| {
+        let d = r + inset;
+        [
+            if h[0] <= area[0] { area[0] } else { h[0] + d },
+            if h[1] <= area[1] { area[1] } else { h[1] + d },
+            if h[2] >= area[2] { area[2] } else { h[2] - d },
+            if h[3] >= area[3] { area[3] } else { h[3] - d },
+        ]
+    });
+    let Some(i) = inner.filter(|i| i[2] > i[0] && i[3] > i[1]) else {
+        out[0] = area;
+        return (out, 1);
+    };
+    let mut n = 0;
+    for b in [
+        [area[0], area[1], area[2], i[1]],
+        [area[0], i[3], area[2], area[3]],
+        [area[0], i[1], i[0], i[3]],
+        [i[2], i[1], area[2], i[3]],
+    ] {
+        if b[2] > b[0] && b[3] > b[1] {
+            out[n] = b;
+            n += 1;
+        }
+    }
+    (out, n)
 }
 
 /// Plans one backdrop blur record's region, aligned origin, start level and minimum pyramid size,
@@ -81,7 +139,7 @@ pub(in crate::render) fn plan_region(i: &Instance, viewport: (u32, u32)) -> Opti
     let align = (2u32 << n) as f32;
     let origin = [(region[0] / align).floor() * align, (region[1] / align).floor() * align];
     let size = [0, 1].map(|k| ((((region[k + 2] - origin[k]) / 2.0).ceil() as u32).next_multiple_of(STEP)).max(STEP));
-    Some(Plan { levels: n, share, region, origin, size })
+    Some(Plan { levels: n, share, region, origin, size, reach })
 }
 
 /// Inclusive-start, exclusive-end texel bounds `(x0, y0, x1, y1)` of pyramid level `m` covering
@@ -108,6 +166,8 @@ struct Record {
     region: [f32; 4],
     /// The pyramid's window origin, aligned to a texel of level `levels`.
     origin: [f32; 2],
+    /// The parts of `region` blurred (around a hole, the blur's reach clear of it).
+    bands: ([[f32; 4]; 4], usize),
 }
 
 struct Pyramid {
@@ -439,10 +499,11 @@ impl BackdropBlur {
     /// Records the pyramid passes for `record`, reading the backdrop of `format`.
     fn encode(&self, encoder: &mut wgpu::CommandEncoder, format: wgpu::TextureFormat, record: &Record) {
         let (Some(pyramid), Some((_, first))) = (&self.pyramid, self.first.iter().find(|(f, _)| *f == format)) else { return };
-        let scissor = |m: usize| {
-            let (x, y, r, b) = level_scissor(record.region, record.origin, pyramid.size, m);
+        let scissor = |band: [f32; 4], m: usize| {
+            let (x, y, r, b) = level_scissor(band, record.origin, pyramid.size, m);
             (x, y, r - x, b - y)
         };
+        let (bands, count) = record.bands;
         let mut run = |pipeline: &wgpu::RenderPipeline, dst: &wgpu::TextureView, bind: &wgpu::BindGroup, m: usize, uniform: usize| {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("backdrop blur"),
@@ -458,11 +519,13 @@ impl BackdropBlur {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            let (x, y, w, h) = scissor(m);
-            pass.set_scissor_rect(x, y, w, h);
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, bind, &[((record.slot * SLOTS + uniform) as u64 * SLOT) as u32]);
-            pass.draw(0..3, 0..1);
+            for band in &bands[..count] {
+                let (x, y, w, h) = scissor(*band, m);
+                pass.set_scissor_rect(x, y, w, h);
+                pass.draw(0..3, 0..1);
+            }
         };
         let n = record.levels;
         for m in 0..=n {
@@ -509,7 +572,7 @@ impl Renderer {
         for (at, i) in records {
             let Some(plan) = plan_region(i, (vw, vh)) else { continue };
             for k in 0..2 { need[k] = need[k].max(plan.size[k]); }
-            placed.push((*at, plan.levels, plan.share, plan.region, plan.origin));
+            placed.push((*at, plan.levels, plan.share, plan.region, plan.origin, bands(plan.region, hole(i), plan.reach)));
         }
         if placed.is_empty() { return; }
         let slots = blur.ensure_capacity(device, placed.len(), &self.backdrops);
@@ -521,7 +584,7 @@ impl Renderer {
         let Some(pyramid) = &blur.pyramid else { return };
         let extent = [pyramid.size[0] as f32 * 2.0, pyramid.size[1] as f32 * 2.0];
         let mut levels_data = vec![0u8; placed.len() * SLOTS * SLOT as usize];
-        for (slot, (at, n, share, region, origin)) in placed.into_iter().enumerate() {
+        for (slot, (at, n, share, region, origin, bands)) in placed.into_iter().enumerate() {
             let inside = [(region[0] - origin[0]) / extent[0], (region[1] - origin[1]) / extent[1],
                 (region[2] - origin[0]) / extent[0], (region[3] - origin[1]) / extent[1]];
             let place = [origin[0], origin[1], extent[0], extent[1]];
@@ -538,7 +601,7 @@ impl Renderer {
                 let at = (slot * SLOTS + m) * SLOT as usize;
                 levels_data[at..at + std::mem::size_of::<Level>()].copy_from_slice(bytemuck::bytes_of(&level));
             }
-            blur.records.push(Record { at, slot, levels: n, region, origin });
+            blur.records.push(Record { at, slot, levels: n, region, origin, bands });
         }
         staging.write_buffer(&blur.uniforms, 0, &levels_data);
     }
@@ -569,12 +632,22 @@ impl Renderer {
                 Some(index) => &self.layers.targets[index].as_ref().unwrap().base,
                 None => &self.bind_group,
             };
-            pass.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);
             pass.set_pipeline(composite);
             pass.set_bind_group(0, bind, &[]);
             pass.set_bind_group(1, &pyramid.result, &[((record.slot * SLOTS) as u64 * SLOT) as u32]);
             pass.set_vertex_buffer(0, self.instances.slice(..));
-            pass.draw(0..4, at..at + 1);
+            // Around a hole: only the bands about it (a pixel clear of its corners), in the
+            // target's pixels.
+            let hole = hole(instance).map(|(h, r)| ([h[0] - origin[0], h[1] - origin[1], h[2] - origin[0], h[3] - origin[1]], r));
+            let (bands, count) = bands([x0 as f32, y0 as f32, x1 as f32, y1 as f32], hole, 1.0);
+            for b in &bands[..count] {
+                let (bx0, by0) = (b[0].floor().max(x0 as f32) as u32, b[1].floor().max(y0 as f32) as u32);
+                let (bx1, by1) = (b[2].ceil().min(x1 as f32) as u32, b[3].ceil().min(y1 as f32) as u32);
+                if bx1 > bx0 && by1 > by0 {
+                    pass.set_scissor_rect(bx0, by0, bx1 - bx0, by1 - by0);
+                    pass.draw(0..4, at..at + 1);
+                }
+            }
         }
         pass.set_scissor(scope, size);
     }

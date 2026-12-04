@@ -71,9 +71,13 @@ pub(in crate::runtime) fn push_backdrop_effect(
 /// Pushes a backdrop blur record (`El::backdrop_blur`) of `sigma` points over `rect` with corner
 /// `radii` (continuous when `continuous`), cut by `clip`, the soft edges `fade` from
 /// `fade_origin` and an ancestor's rounded clip `rounded`, at `k_px` device pixels per point and
-/// opacity `o`. Returns the signed corner radius an outer shadow leaves clear over the blur.
+/// opacity `o`, less the rounded rect `hole` (`El::backdrop_blur_hole`: points from the rect's
+/// top-left, and corner radii). Returns the signed corner radius an outer shadow leaves clear
+/// over the blur.
+#[allow(clippy::too_many_arguments)]
 pub(in crate::runtime) fn push_backdrop_blur(instances: &mut Vec<Instance>, sigma: f32, (rect, radii, continuous): ([f32; 4], [f32; 4], bool),
-    (clip, fade, fade_origin): ([f32; 4], [f32; 4], [f32; 4]), rounded: Option<([f32; 4], [f32; 4])>, k_px: f32, o: f32) -> f32 {
+    (clip, fade, fade_origin): ([f32; 4], [f32; 4], [f32; 4]), rounded: Option<([f32; 4], [f32; 4])>, k_px: f32, o: f32,
+    hole: Option<([f32; 4], [f32; 4])>) -> f32 {
     // One clip rectangle fits the packed ABI: a rounded clip cut by `clip` keeps only the cut.
     let (clip, round) = match rounded {
         Some((mask, radii)) if intersect(clip, mask) == mask => (mask, Some(radii)),
@@ -84,9 +88,10 @@ pub(in crate::runtime) fn push_backdrop_blur(instances: &mut Vec<Instance>, sigm
         rect,
         radii: if continuous { radii.map(|v| -v) } else { radii },
         fill: [0.0, 0.0, 0.0, o],
-        border: [0.0; 4],
+        // The hole, in window device pixels: its corner radii, and its rect (`uv`).
+        border: hole.map_or([0.0; 4], |(_, r)| r.map(|v| v * k_px)),
         params: [sigma * k_px, KIND_BACKDROP_BLUR, 0.0, k_px],
-        uv: [0.0; 4],
+        uv: hole.map_or([0.0; 4], |(h, _)| [rect[0] + h[0] * k_px, rect[1] + h[1] * k_px, h[2] * k_px, h[3] * k_px]),
         clip,
         fade: crate::render::pack_fade(fade, fade_origin, clip),
     };

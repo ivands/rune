@@ -244,3 +244,32 @@ fn effect_sites_match_draw_with_for_main_and_isolated_layer_slots() {
     drawn.sort_by_key(|s| s.0);
     assert_eq!(pre_sorted, drawn, "pre-pass effect_sites() must match EffectSite delivered by draw_with");
 }
+/// One record frosting a window but a hole with a rounded corner (`El::backdrop_blur_hole`):
+/// the glass blurs, the hole shows what's under it sharp, and inside the hole's rect past its
+/// rounded corner is glass again.
+#[test]
+fn a_blur_with_a_hole_leaves_the_hole_sharp_and_its_rounded_corner_glass() {
+    let Some(gpu) = Gpu::test_headless() else { return };
+    let (device, queue) = (&gpu.device, &gpu.queue);
+    let mut renderer = Renderer::new(device, OFFSCREEN_FORMAT);
+    let mut text = crate::text::TextSystem::new(&[], ("Inter", "Inter"));
+    let size = (256, 256);
+    let target = Offscreen::new(device, size.0, size.1);
+    // Red left of x = 70, blue from it: a seam running through the glass and the hole.
+    let ground = [rect([0.0, 0.0, 70.0, 256.0], [1.0, 0.0, 0.0, 1.0]), rect([70.0, 0.0, 186.0, 256.0], [0.0, 0.0, 1.0, 1.0])];
+    let mut glass = blur([0.0, 0.0, 256.0, 256.0], 6.0);
+    glass.uv = [64.0, 64.0, 192.0, 192.0];
+    glass.border = [16.0, 0.0, 0.0, 0.0];
+    renderer.prepare(device, queue, &mut text.atlas, &[ground[0], ground[1], glass], size);
+    let mut encoder = device.create_command_encoder(&Default::default());
+    renderer.draw(&mut encoder, &target.view, [0.0; 4]);
+    target.copy(&mut encoder);
+    queue.submit([encoder.finish()]);
+    let pixels = target.read(device);
+    let px = |x: usize, y: usize| { let at = (y * 256 + x) * 4; [pixels[at], pixels[at + 1], pixels[at + 2], pixels[at + 3]] };
+    let mixed = |p: [u8; 4]| p[0] > 20 && p[2] > 20;
+    assert!(mixed(px(70, 20)), "the glass above the hole blends across the seam: {:?}", px(70, 20));
+    assert!(mixed(px(68, 68)), "past the hole's rounded corner is glass: {:?}", px(68, 68));
+    assert_eq!(px(66, 150), [255, 0, 0, 255], "the hole shows the red sharp");
+    assert_eq!(px(73, 150), [0, 0, 255, 255], "and the blue");
+}

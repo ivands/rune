@@ -112,6 +112,10 @@ pub struct VisualCold {
     pub(crate) effect: Option<crate::el::effect::EffectSlot>,
     /// Backdrop blur standard deviation in points (`El::backdrop_blur`); 0 is off.
     pub(crate) backdrop_blur: f32,
+    /// A rounded rectangle cut out of the backdrop blur (`El::backdrop_blur_hole`): its rect
+    /// `[x, y, w, h]` in points from the element's top-left, and its corner radii (top-left,
+    /// top-right, bottom-right, bottom-left).
+    pub(crate) backdrop_hole: Option<([f32; 4], [f32; 4])>,
     /// The hover track's enter and exit curves (default: snappy spring both ways).
     pub hover_motion: Option<Rc<(Anim, Anim)>>,
     /// True when `hover_motion` came from a theme/token default (`El::token_hover_motion`), so
@@ -234,6 +238,7 @@ impl Empty for VisualCold {
         image_menu: None,
         effect: None,
         backdrop_blur: 0.0,
+        backdrop_hole: None,
         hover_motion: None,
         hover_motion_default: false,
         hover_within: None,

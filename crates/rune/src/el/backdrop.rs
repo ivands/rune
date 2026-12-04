@@ -153,4 +153,21 @@ impl El {
         }
         self
     }
+    /// Cuts a rounded rectangle out of this element's [`El::backdrop_blur`]: `rect` is
+    /// `[x, y, w, h]` in points from the element's top-left, `radii` its corners (top-left,
+    /// top-right, bottom-right, bottom-left). The blur shows everywhere in the element but
+    /// there, so one element can frost an L or a frame (a window's top bar and sidebar as one
+    /// piece of glass, the page they hold showing through a hole with rounded corners).
+    ///
+    /// Cheaper than its rect suggests: only the blur's reach around the glass is blurred and
+    /// composited, not the hole's inside (what's below is still copied over the whole rect).
+    /// The hole cuts only the blur, not the element's fill, border or children.
+    pub fn backdrop_blur_hole(mut self, rect: [f32; 4], radii: [f32; 4]) -> Self {
+        let finite = rect.iter().chain(&radii).all(|v| v.is_finite());
+        let hole = (finite && rect[2] > 0.0 && rect[3] > 0.0).then(|| (rect, radii.map(|r| r.max(0.0))));
+        if hole.is_some() || !self.vis.cold.is_empty() {
+            self.vis.cold_mut().backdrop_hole = hole;
+        }
+        self
+    }
 }

@@ -1,5 +1,6 @@
 // Draws a blurred backdrop (`backdrop_blur.wgsl`'s half-resolution result) inside a backdrop
-// blur record's rounded rect, cut by its clip, at its opacity (`fill.a`). Group 0 is the uber
+// blur record's rounded rect, less its hole (`El::backdrop_blur_hole`: the rounded rect `uv`
+// with corner radii `border`, when it has a size), cut by its clip, at its opacity (`fill.a`). Group 0 is the uber
 // shader's, so the record lands in whichever target (frame or isolated layer) is being drawn.
 // Prepended with `clip.wgsl`.
 
@@ -28,6 +29,8 @@ struct In {
     @location(0) rect: vec4<f32>,
     @location(1) radii: vec4<f32>,
     @location(2) fill: vec4<f32>,
+    @location(3) hole_radii: vec4<f32>,
+    @location(5) hole: vec4<f32>,
     @location(6) clip: vec4<f32>,
     @location(7) fade: vec4<u32>,
 };
@@ -39,6 +42,8 @@ struct Out {
     @location(2) @interpolate(flat) alpha: f32,
     @location(3) @interpolate(flat) clip: vec4<f32>,
     @location(4) @interpolate(flat) fade: vec4<u32>,
+    @location(5) @interpolate(flat) hole: vec4<f32>,
+    @location(6) @interpolate(flat) hole_radii: vec4<f32>,
 };
 
 @vertex
@@ -54,6 +59,8 @@ fn vs(i: In) -> Out {
     o.alpha = i.fill.a;
     o.clip = i.clip;
     o.fade = i.fade;
+    o.hole = i.hole;
+    o.hole_radii = i.hole_radii;
     return o;
 }
 
@@ -65,7 +72,12 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
     let screen = i.pos.xy + projection.xy;
     let half = i.rect.zw * 0.5;
     let d = sd_rounded(screen - (i.rect.xy + half), half, i.radii);
-    let cov = clamp(0.5 - d, 0.0, 1.0) * clip_alpha_stops(screen, i.clip, i.fade, g.flags.zw) * i.alpha;
+    var cov = clamp(0.5 - d, 0.0, 1.0) * clip_alpha_stops(screen, i.clip, i.fade, g.flags.zw) * i.alpha;
+    if (i.hole.z > 0.0 && i.hole.w > 0.0) {
+        let hh = i.hole.zw * 0.5;
+        let dh = sd_rounded(screen - (i.hole.xy + hh), hh, i.hole_radii);
+        cov = cov * (1.0 - clamp(0.5 - dh, 0.0, 1.0));
+    }
     let col = textureSampleLevel(blurred, smp, (screen - u.place.xy) / u.place.zw, 0.0);
     return col * cov;
 }
