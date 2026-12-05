@@ -120,6 +120,7 @@ pub(crate) use warmup::surface_gpu;
 pub(crate) use warmup::{warm_gpu_made, warm_gpu_then};
 
 pub use backdrop_blur::MAX_BACKDROP_BLURS;
+pub(crate) use backdrop_blur::pack_backdrop_mask;
 pub use device::Gpu;
 pub use device::prewarm_gpu;
 pub use device::prewarm_gpu_on;

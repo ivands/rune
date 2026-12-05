@@ -1,6 +1,7 @@
 // Draws a blurred backdrop (`backdrop_blur.wgsl`'s half-resolution result) inside a backdrop
 // blur record's rounded rect, less its hole (`El::backdrop_blur_hole`: the rounded rect `uv`
-// with corner radii `border`, when it has a size), cut by its clip, at its opacity (`fill.a`). Group 0 is the uber
+// with corner radii `border`, when it has a size), cut by its clip, at its opacity (`fill.a`),
+// through its linear mask (`El::backdrop_blur_mask`, packed in `params.z`; 0 for none). Group 0 is the uber
 // shader's, so the record lands in whichever target (frame or isolated layer) is being drawn.
 // Prepended with `clip.wgsl`.
 
@@ -30,6 +31,7 @@ struct In {
     @location(1) radii: vec4<f32>,
     @location(2) fill: vec4<f32>,
     @location(3) hole_radii: vec4<f32>,
+    @location(4) params: vec4<f32>,
     @location(5) hole: vec4<f32>,
     @location(6) clip: vec4<f32>,
     @location(7) fade: vec4<u32>,
@@ -44,6 +46,7 @@ struct Out {
     @location(4) @interpolate(flat) fade: vec4<u32>,
     @location(5) @interpolate(flat) hole: vec4<f32>,
     @location(6) @interpolate(flat) hole_radii: vec4<f32>,
+    @location(7) @interpolate(flat) mask: u32,
 };
 
 @vertex
@@ -61,6 +64,7 @@ fn vs(i: In) -> Out {
     o.fade = i.fade;
     o.hole = i.hole;
     o.hole_radii = i.hole_radii;
+    o.mask = u32(round(i.params.z));
     return o;
 }
 
@@ -77,6 +81,13 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
         let hh = i.hole.zw * 0.5;
         let dh = sd_rounded(screen - (i.hole.xy + hh), hh, i.hole_radii);
         cov = cov * (1.0 - clamp(0.5 - dh, 0.0, 1.0));
+    }
+    if (i.mask != 0u) {
+        let clear = f32((i.mask >> 10u) & 1023u) / 1000.0;
+        let full = f32(i.mask & 1023u) / 1000.0;
+        let t = select((screen.x - i.rect.x) / max(i.rect.z, 1e-6), (screen.y - i.rect.y) / max(i.rect.w, 1e-6), (i.mask >> 20u) == 1u);
+        let span = full - clear;
+        cov = cov * select(clamp((t - clear) / span, 0.0, 1.0), 1.0, abs(span) < 1e-6);
     }
     let col = textureSampleLevel(blurred, smp, (screen - u.place.xy) / u.place.zw, 0.0);
     return col * cov;

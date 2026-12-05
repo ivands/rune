@@ -77,7 +77,7 @@ pub(in crate::runtime) fn push_backdrop_effect(
 #[allow(clippy::too_many_arguments)]
 pub(in crate::runtime) fn push_backdrop_blur(instances: &mut Vec<Instance>, sigma: f32, (rect, radii, continuous): ([f32; 4], [f32; 4], bool),
     (clip, fade, fade_origin): ([f32; 4], [f32; 4], [f32; 4]), rounded: Option<([f32; 4], [f32; 4])>, k_px: f32, o: f32,
-    hole: Option<([f32; 4], [f32; 4])>) -> f32 {
+    hole: Option<([f32; 4], [f32; 4])>, mask: Option<(bool, f32, f32)>) -> f32 {
     // One clip rectangle fits the packed ABI: a rounded clip cut by `clip` keeps only the cut.
     let (clip, round) = match rounded {
         Some((mask, radii)) if intersect(clip, mask) == mask => (mask, Some(radii)),
@@ -90,7 +90,7 @@ pub(in crate::runtime) fn push_backdrop_blur(instances: &mut Vec<Instance>, sigm
         fill: [0.0, 0.0, 0.0, o],
         // The hole, in window device pixels: its corner radii, and its rect (`uv`).
         border: hole.map_or([0.0; 4], |(_, r)| r.map(|v| v * k_px)),
-        params: [sigma * k_px, KIND_BACKDROP_BLUR, 0.0, k_px],
+        params: [sigma * k_px, KIND_BACKDROP_BLUR, crate::render::pack_backdrop_mask(mask), k_px],
         uv: hole.map_or([0.0; 4], |(h, _)| [rect[0] + h[0] * k_px, rect[1] + h[1] * k_px, h[2] * k_px, h[3] * k_px]),
         clip,
         fade: crate::render::pack_fade(fade, fade_origin, clip),

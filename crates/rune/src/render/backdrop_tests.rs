@@ -273,3 +273,29 @@ fn a_blur_with_a_hole_leaves_the_hole_sharp_and_its_rounded_corner_glass() {
     assert_eq!(px(66, 150), [255, 0, 0, 255], "the hole shows the red sharp");
     assert_eq!(px(73, 150), [0, 0, 255, 255], "and the blue");
 }
+
+/// A blur masked down its height (`El::backdrop_blur_mask`): what's under its top shows
+/// sharp, its bottom is blurred.
+#[test]
+fn a_masked_blur_is_clear_at_its_top_and_blurred_at_its_bottom() {
+    let Some(gpu) = Gpu::test_headless() else { return };
+    let (device, queue) = (&gpu.device, &gpu.queue);
+    let mut renderer = Renderer::new(device, OFFSCREEN_FORMAT);
+    let mut text = crate::text::TextSystem::new(&[], ("Inter", "Inter"));
+    let size = (128, 128);
+    let target = Offscreen::new(device, size.0, size.1);
+    let ground = [rect([0.0, 0.0, 64.0, 128.0], [1.0, 0.0, 0.0, 1.0]), rect([64.0, 0.0, 64.0, 128.0], [0.0, 0.0, 1.0, 1.0])];
+    let mut glass = blur([0.0, 0.0, 128.0, 128.0], 6.0);
+    glass.params[2] = pack_backdrop_mask(Some((true, 0.2, 0.8)));
+    renderer.prepare(device, queue, &mut text.atlas, &[ground[0], ground[1], glass], size);
+    let mut encoder = device.create_command_encoder(&Default::default());
+    renderer.draw(&mut encoder, &target.view, [0.0; 4]);
+    target.copy(&mut encoder);
+    queue.submit([encoder.finish()]);
+    let pixels = target.read(device);
+    let px = |x: usize, y: usize| { let at = (y * 128 + x) * 4; [pixels[at], pixels[at + 1], pixels[at + 2], pixels[at + 3]] };
+    assert_eq!(px(62, 10), [255, 0, 0, 255], "clear at the top: sharp red");
+    assert_eq!(px(66, 10), [0, 0, 255, 255], "and sharp blue");
+    let low = px(62, 120);
+    assert!(low[0] > 20 && low[2] > 20, "blurred at the bottom, red and blue mixed: {low:?}");
+}

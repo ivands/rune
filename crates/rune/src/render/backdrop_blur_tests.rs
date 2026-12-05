@@ -33,3 +33,21 @@ fn bands_go_around_a_hole_without_overlapping_or_covering_its_inside() {
     // A hole too small to leave an inside past the reach: the whole area.
     assert_eq!(bands(area, Some(([30.0, 30.0, 40.0, 40.0], 2.0)), 5.0).1, 1);
 }
+
+#[test]
+fn a_mask_packs_into_a_whole_number_and_reads_back() {
+    use super::{mask_alpha, pack_backdrop_mask};
+    assert_eq!(pack_backdrop_mask(None), 0.0);
+    let code = pack_backdrop_mask(Some((true, 0.25, 0.75)));
+    assert_eq!(code, code.round(), "exact in an f32");
+    let mut i: crate::render::Instance = bytemuck::Zeroable::zeroed();
+    i.rect = [0.0, 100.0, 50.0, 200.0];
+    i.params[2] = code;
+    assert_eq!(mask_alpha(&i, [10.0, 120.0]), 0.0, "clear above a quarter of the way down");
+    assert!((mask_alpha(&i, [10.0, 200.0]) - 0.5).abs() < 1e-3, "half way between");
+    assert_eq!(mask_alpha(&i, [10.0, 290.0]), 1.0, "full past three quarters");
+    // Across, and the other way.
+    i.params[2] = pack_backdrop_mask(Some((false, 1.0, 0.0)));
+    assert_eq!(mask_alpha(&i, [0.0, 120.0]), 1.0);
+    assert_eq!(mask_alpha(&i, [50.0, 120.0]), 0.0);
+}
