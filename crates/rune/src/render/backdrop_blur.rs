@@ -65,25 +65,30 @@ pub(in crate::render) struct Plan {
     pub reach: f32,
 }
 
-/// A backdrop blur's mask (`El::backdrop_blur_mask`) as `params[2]` carries it: 0 for none,
-/// else the axis (1 down, 2 across) times 2^20, plus where it's clear and where it's full in
-/// thousandths of the element, times 2^10 and as they are (a whole number an f32 holds
-/// exactly, and opacity never scales).
-pub(crate) fn pack_backdrop_mask(mask: Option<(bool, f32, f32)>) -> f32 {
-    let Some((vertical, clear, full)) = mask else { return 0.0 };
-    let q = |v: f32| (v.clamp(0.0, 1.0) * 1000.0).round() as u32;
-    ((if vertical { 1u32 } else { 2 } << 20) + (q(clear) << 10) + q(full)) as f32
+/// A backdrop blur's masks (`El::backdrop_blur_mask`, down and across) as `params[2]` carries
+/// them: four 6-bit positions in 63rds of the element (down's clear and full, across's clear
+/// and full, from the high bits), a whole number below 2^24 an f32 holds exactly and opacity
+/// never scales. An axis without a mask is clear = full = 0: all of the blur.
+pub(crate) fn pack_backdrop_mask(mask: [Option<(f32, f32)>; 2]) -> f32 {
+    let q = |v: f32| (v.clamp(0.0, 1.0) * 63.0).round() as u32;
+    let axis = |m: Option<(f32, f32)>| m.map_or(0, |(c, f)| (q(c) << 6) | q(f));
+    ((axis(mask[0]) << 12) | axis(mask[1])) as f32
 }
 
-/// How much of a record's blur its mask lets through at window pixel `p` (1 without one), as
+/// One axis' share of the blur at `t` (a fraction along it) from its 12 packed bits.
+fn ramp(bits: u32, t: f32) -> f32 {
+    let (clear, full) = (((bits >> 6) & 63) as f32 / 63.0, (bits & 63) as f32 / 63.0);
+    if clear == full { return 1.0; }
+    ((t - clear) / (full - clear)).clamp(0.0, 1.0)
+}
+
+/// How much of a record's blur its masks let through at window pixel `p` (1 without them), as
 /// the composite shader works it out.
 pub(in crate::render) fn mask_alpha(i: &Instance, p: [f32; 2]) -> f32 {
     let code = i.params[2].round() as u32;
     if code == 0 { return 1.0; }
-    let (clear, full) = (((code >> 10) & 1023) as f32 / 1000.0, (code & 1023) as f32 / 1000.0);
-    let t = if code >> 20 == 1 { (p[1] - i.rect[1]) / i.rect[3].max(1e-6) } else { (p[0] - i.rect[0]) / i.rect[2].max(1e-6) };
-    if (full - clear).abs() < 1e-6 { return 1.0; }
-    ((t - clear) / (full - clear)).clamp(0.0, 1.0)
+    let (down, across) = ((p[1] - i.rect[1]) / i.rect[3].max(1e-6), (p[0] - i.rect[0]) / i.rect[2].max(1e-6));
+    ramp(code >> 12, down) * ramp(code & 4095, across)
 }
 
 /// A record's hole (`El::backdrop_blur_hole`) in window device pixels `[x0, y0, x1, y1]` and

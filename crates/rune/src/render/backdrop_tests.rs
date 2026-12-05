@@ -286,7 +286,7 @@ fn a_masked_blur_is_clear_at_its_top_and_blurred_at_its_bottom() {
     let target = Offscreen::new(device, size.0, size.1);
     let ground = [rect([0.0, 0.0, 64.0, 128.0], [1.0, 0.0, 0.0, 1.0]), rect([64.0, 0.0, 64.0, 128.0], [0.0, 0.0, 1.0, 1.0])];
     let mut glass = blur([0.0, 0.0, 128.0, 128.0], 6.0);
-    glass.params[2] = pack_backdrop_mask(Some((true, 0.2, 0.8)));
+    glass.params[2] = pack_backdrop_mask([Some((0.2, 0.8)), None]);
     renderer.prepare(device, queue, &mut text.atlas, &[ground[0], ground[1], glass], size);
     let mut encoder = device.create_command_encoder(&Default::default());
     renderer.draw(&mut encoder, &target.view, [0.0; 4]);

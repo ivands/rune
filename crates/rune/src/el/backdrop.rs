@@ -157,16 +157,18 @@ impl El {
     /// `mask-image: linear-gradient(...)` does a `backdrop-filter`: down the element when
     /// `vertical` (else across it), none of the blur at `clear` and all of it at `full`, both
     /// fractions of its height (or width) from its top (or left) edge; `clear` past `full`
-    /// fades the other way. A progressive blur under a caption: `backdrop_blur_mask(true,
-    /// 0.0, 0.6)` on a band along a picture's bottom. Kept to a thousandth of the element.
+    /// fades the other way. Set it down and across both and the two multiply: a blur under a
+    /// caption at a picture's bottom left, fading up and out to the right past its end, is
+    /// `.backdrop_blur_mask(true, 0.0, 0.6).backdrop_blur_mask(false, 0.8, 0.5)`. Positions are
+    /// kept to a 63rd of the element (a soft edge's precision); `clear == full` is no mask.
     ///
     /// Each backdrop blur copies and blurs what's under it every frame it changes; inside
     /// an [`El::cache`]d ancestor it's drawn once with the rest of the cache.
     pub fn backdrop_blur_mask(mut self, vertical: bool, clear: f32, full: f32) -> Self {
         let ok = clear.is_finite() && full.is_finite();
-        let mask = ok.then(|| (vertical, clear.clamp(0.0, 1.0), full.clamp(0.0, 1.0)));
+        let mask = ok.then(|| (clear.clamp(0.0, 1.0), full.clamp(0.0, 1.0)));
         if mask.is_some() || !self.vis.cold.is_empty() {
-            self.vis.cold_mut().backdrop_mask = mask;
+            self.vis.cold_mut().backdrop_mask[if vertical { 0 } else { 1 }] = mask;
         }
         self
     }

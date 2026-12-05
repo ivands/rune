@@ -116,9 +116,9 @@ pub struct VisualCold {
     /// `[x, y, w, h]` in points from the element's top-left, and its corner radii (top-left,
     /// top-right, bottom-right, bottom-left).
     pub(crate) backdrop_hole: Option<([f32; 4], [f32; 4])>,
-    /// The backdrop blur's linear mask (`El::backdrop_blur_mask`): down the element (else
-    /// across it), none of the blur at `clear` and all of it at `full` (fractions of it).
-    pub(crate) backdrop_mask: Option<(bool, f32, f32)>,
+    /// The backdrop blur's linear masks (`El::backdrop_blur_mask`), down the element and
+    /// across it: none of the blur at `clear` and all of it at `full` (fractions of it).
+    pub(crate) backdrop_mask: [Option<(f32, f32)>; 2],
     /// The hover track's enter and exit curves (default: snappy spring both ways).
     pub hover_motion: Option<Rc<(Anim, Anim)>>,
     /// True when `hover_motion` came from a theme/token default (`El::token_hover_motion`), so
@@ -242,7 +242,7 @@ impl Empty for VisualCold {
         effect: None,
         backdrop_blur: 0.0,
         backdrop_hole: None,
-        backdrop_mask: None,
+        backdrop_mask: [None, None],
         hover_motion: None,
         hover_motion_default: false,
         hover_within: None,

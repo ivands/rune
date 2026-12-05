@@ -77,7 +77,7 @@ pub(in crate::runtime) fn push_backdrop_effect(
 #[allow(clippy::too_many_arguments)]
 pub(in crate::runtime) fn push_backdrop_blur(instances: &mut Vec<Instance>, sigma: f32, (rect, radii, continuous): ([f32; 4], [f32; 4], bool),
     (clip, fade, fade_origin): ([f32; 4], [f32; 4], [f32; 4]), rounded: Option<([f32; 4], [f32; 4])>, k_px: f32, o: f32,
-    hole: Option<([f32; 4], [f32; 4])>, mask: Option<(bool, f32, f32)>) -> f32 {
+    hole: Option<([f32; 4], [f32; 4])>, mask: [Option<(f32, f32)>; 2]) -> f32 {
     // One clip rectangle fits the packed ABI: a rounded clip cut by `clip` keeps only the cut.
     let (clip, round) = match rounded {
         Some((mask, radii)) if intersect(clip, mask) == mask => (mask, Some(radii)),
