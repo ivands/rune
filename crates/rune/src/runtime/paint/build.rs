@@ -308,6 +308,12 @@ impl RuntimeCore {
             let scale_settling = if let Some(target) = p_scale_target {
                 self.paint.static_scales.insert(n.id, ScaleSettle::Still(target));
                 false
+            } else if has_live_scale && tracked_scale == 1.0 {
+                // A live scale back at exactly 1 (a swipe's page landed, a zoom reset) draws as
+                // unscaled text does: at rest at once, with no hold before the crisp masks (a
+                // swap from outlines to masks a moment after it stops reads as a flash).
+                self.paint.static_scales.insert(n.id, ScaleSettle::Still(1.0));
+                false
             } else if tracked_scale != 1.0 || has_live_scale || self.paint.static_scales.contains_key(&n.id) {
                 pose::step_static_scale(&mut self.paint.static_scales, &mut self.paint.scale_frame, n.id, tracked_scale, self.t, self.settled, has_live_scale)
             } else { false };

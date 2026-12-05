@@ -890,6 +890,33 @@ fn live_scale_zoom_sweep_buckets_during_motion_and_settles_crisp() {
     assert!(!rt.frame(1.0 / 120.0), "nothing keeps animating after live_scale settles");
 }
 
+/// A live scale that comes back to exactly 1 (a swiped page landing, eased in) rests at once:
+/// its text is crisp within a couple of frames of landing, not 0.1 s later (a swap from the
+/// outlines it moved with to its masks that reads as a flash).
+#[test]
+fn live_scale_back_at_one_rests_crisp_at_once() {
+    fn view(zoom: &Live<f32>, _: &mut Cx<Live<f32>>) -> El {
+        el().size(300.0, 120.0)
+            .live_scale(zoom.smooth_with(crate::Curve::tween(0.1, crate::Easing::EASE_OUT)))
+            .child(crate::text("Hamburgefonstiv").font(crate::TextStyle::new(14.0, 400.0)).color(Color::WHITE))
+    }
+    let zoom = Live::new(0.94);
+    let mut rt = Runtime::new(zoom.clone(), view, (300.0, 120.0), Env::new(true, 2.0));
+    rt.frame(0.0);
+    zoom.set(1.0);
+    // The ease lands at 0.1 s; two frames after it, the glyphs are masks again.
+    for _ in 0..15 {
+        rt.frame(1.0 / 120.0);
+    }
+    assert!(
+        rt.instances.iter().filter(|q| q.params[1] == KIND_GLYPH).all(|q| q.uv[2] == 0.0 && q.radii[3] == 0.0),
+        "crisp 1:1 glyphs just after landing at 1"
+    );
+    // And at rest: no 0.1 s hold still to wait out, after which its text would change.
+    rt.frame(1.0 / 120.0);
+    assert!(!rt.frame(1.0 / 120.0), "nothing more to draw once back at 1");
+}
+
 #[test]
 fn pill_styles_follow_captured_state_through_a_cached_subtree() {
     use std::cell::Cell;
