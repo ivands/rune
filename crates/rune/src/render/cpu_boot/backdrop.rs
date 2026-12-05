@@ -119,11 +119,12 @@ pub(super) fn blur(rec: &Record, viewport: (u32, u32), exec: &dyn Exec, window: 
     let [pw, ph] = rec.size;
     let extent = [pw as f32 * 2.0, ph as f32 * 2.0];
     let v = [viewport.0 as f32, viewport.1 as f32];
-    let inside = [(rec.region[0] - rec.origin[0]) / extent[0], (rec.region[1] - rec.origin[1]) / extent[1],
-        (rec.region[2] - rec.origin[0]) / extent[0], (rec.region[3] - rec.origin[1]) / extent[1]];
+    // Taps keep to what's under the element (`Plan::seen`), as on the GPU.
+    let inside = [(rec.seen[0] - rec.origin[0]) / extent[0], (rec.seen[1] - rec.origin[1]) / extent[1],
+        (rec.seen[2] - rec.origin[0]) / extent[0], (rec.seen[3] - rec.origin[1]) / extent[1]];
     let dims = |m: usize| ((pw >> m).max(1), (ph >> m).max(1));
     let scissor = |m: usize| level_scissor(rec.region, rec.origin, rec.size, m);
-    let window_region = [rec.region[0] / v[0], rec.region[1] / v[1], rec.region[2] / v[0], rec.region[3] / v[1]];
+    let window_region = [rec.seen[0] / v[0], rec.seen[1] / v[1], rec.seen[2] / v[0], rec.seen[3] / v[1]];
     let window_map = [extent[0] / v[0], extent[1] / v[1], rec.origin[0] / v[0], rec.origin[1] / v[1]];
     // The region's pixels as floats, once: the first pass reads each a few dozen times. A
     // bilinear read at the region's edge reaches one pixel past it.

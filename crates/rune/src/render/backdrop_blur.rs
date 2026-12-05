@@ -63,6 +63,22 @@ pub(in crate::render) struct Plan {
     pub size: [u32; 2],
     /// How far the blur reaches, in window device pixels.
     pub reach: f32,
+    /// What its taps read (`seen`): the element's part of `region`.
+    pub seen: [f32; 4],
+}
+
+/// What a record's blur reads, in window device pixels `[x0, y0, x1, y1]`: its rect, cut by its
+/// clip and kept to `region` (the window part), drawn in half a pixel so a filtered tap at its
+/// edge doesn't take in the pixel past it. All of `region` when that leaves nothing.
+pub(in crate::render) fn seen(i: &Instance, region: [f32; 4]) -> [f32; 4] {
+    let (r, c) = (i.rect, i.clip);
+    let s = [
+        r[0].max(c[0]).max(region[0]) + 0.5,
+        r[1].max(c[1]).max(region[1]) + 0.5,
+        (r[0] + r[2]).min(c[2]).min(region[2]) - 0.5,
+        (r[1] + r[3]).min(c[3]).min(region[3]) - 0.5,
+    ];
+    if s[2] > s[0] && s[3] > s[1] { s } else { region }
 }
 
 /// A backdrop blur's masks (`El::backdrop_blur_mask`, down and across) as `params[2]` carries
@@ -165,7 +181,7 @@ pub(in crate::render) fn plan_region(i: &Instance, viewport: (u32, u32)) -> Opti
     let align = (2u32 << n) as f32;
     let origin = [(region[0] / align).floor() * align, (region[1] / align).floor() * align];
     let size = [0, 1].map(|k| ((((region[k + 2] - origin[k]) / 2.0).ceil() as u32).next_multiple_of(STEP)).max(STEP));
-    Some(Plan { levels: n, share, region, origin, size, reach })
+    Some(Plan { levels: n, share, region, origin, size, reach, seen: seen(i, region) })
 }
 
 /// Inclusive-start, exclusive-end texel bounds `(x0, y0, x1, y1)` of pyramid level `m` covering
@@ -598,7 +614,7 @@ impl Renderer {
         for (at, i) in records {
             let Some(plan) = plan_region(i, (vw, vh)) else { continue };
             for k in 0..2 { need[k] = need[k].max(plan.size[k]); }
-            placed.push((*at, plan.levels, plan.share, plan.region, plan.origin, bands(plan.region, hole(i), plan.reach)));
+            placed.push((*at, plan.levels, plan.share, plan.region, plan.origin, bands(plan.region, hole(i), plan.reach), plan.seen));
         }
         if placed.is_empty() { return; }
         let slots = blur.ensure_capacity(device, placed.len(), &self.backdrops);
@@ -610,15 +626,18 @@ impl Renderer {
         let Some(pyramid) = &blur.pyramid else { return };
         let extent = [pyramid.size[0] as f32 * 2.0, pyramid.size[1] as f32 * 2.0];
         let mut levels_data = vec![0u8; placed.len() * SLOTS * SLOT as usize];
-        for (slot, (at, n, share, region, origin, bands)) in placed.into_iter().enumerate() {
-            let inside = [(region[0] - origin[0]) / extent[0], (region[1] - origin[1]) / extent[1],
-                (region[2] - origin[0]) / extent[0], (region[3] - origin[1]) / extent[1]];
+        for (slot, (at, n, share, region, origin, bands, seen)) in placed.into_iter().enumerate() {
+            // Taps keep to what's under the element (`seen`): as CSS clips a backdrop-filter's
+            // backdrop to the element before filtering, its edges repeated (`edgeMode=duplicate`),
+            // so nothing beyond it (the page around a card) bleeds in at its edges.
+            let inside = [(seen[0] - origin[0]) / extent[0], (seen[1] - origin[1]) / extent[1],
+                (seen[2] - origin[0]) / extent[0], (seen[3] - origin[1]) / extent[1]];
             let place = [origin[0], origin[1], extent[0], extent[1]];
             for m in 0..SLOTS {
                 // The first down pass reads the pooled backdrop, which holds the window from
                 // `corner` for `held` pixels; the rest read the pyramid.
                 let (region, map) = if m == MIPS as usize {
-                    ([(region[0] - corner[0]) / held[0], (region[1] - corner[1]) / held[1], (region[2] - corner[0]) / held[0], (region[3] - corner[1]) / held[1]],
+                    ([(seen[0] - corner[0]) / held[0], (seen[1] - corner[1]) / held[1], (seen[2] - corner[0]) / held[0], (seen[3] - corner[1]) / held[1]],
                         [extent[0] / held[0], extent[1] / held[1], (origin[0] - corner[0]) / held[0], (origin[1] - corner[1]) / held[1]])
                 } else {
                     (inside, [1.0, 1.0, 0.0, 0.0])
