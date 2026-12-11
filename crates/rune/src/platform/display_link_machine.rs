@@ -430,9 +430,19 @@ fn permits_paced(
     } else {
         period.saturating_sub(hw_period.min(period) / 4)
     };
+    // How long after the last frame went out a tick may start the next. One that went out at
+    // least half a refresh before its own target shows on time, and a tick at the usual lead
+    // (its target no more than a refresh and a half away) aims at the refresh after it, so the
+    // next needs little room: a frame whose work began late or ran past half a refresh doesn't
+    // cost the refresh after it. One that went out near or past its target may still be queued
+    // for this tick's refresh, and a tick aimed further ahead would queue behind it: half a
+    // refresh, so the two don't go out together.
+    let on_time = last.zip(last_target).is_some_and(|(sent, aimed)| sent + half <= aimed);
+    let usual_lead = target <= now + period + half;
+    let room = if on_time && usual_lead { period / 8 } else { half };
     now < target
         && last_target.is_none_or(|last| target >= last + min_gap)
-        && last.is_none_or(|last| now.saturating_duration_since(last) >= half)
+        && last.is_none_or(|last| now.saturating_duration_since(last) >= room)
 }
 
 fn opportunity_paced(

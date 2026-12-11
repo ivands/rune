@@ -423,7 +423,23 @@ fn late_frames_and_idle_restarts_cannot_catch_up_in_a_burst() {
     assert!(!permits(Some(ms(15)), Some(ms(16)), ms(32), ms(33), period));
     assert!(!permits(Some(ms(15)), Some(ms(32)), ms(32), ms(30), period));
     assert!(permits(Some(ms(15)), Some(ms(16)), ms(32), ms(30), period));
-    assert!(!permits(Some(ms(100)), Some(ms(112)), ms(128), ms(102), period));
+    // Sent 4 ms before its own target (less than half a refresh): the next waits half a refresh.
+    assert!(!permits(Some(ms(100)), Some(ms(104)), ms(120), ms(102), period));
+}
+
+#[test]
+fn a_frame_sent_well_ahead_of_its_refresh_does_not_cost_the_next_tick() {
+    let t = crate::time::now();
+    let ms = |n| t + Duration::from_millis(n);
+    // 120 Hz, frames aimed about a refresh and a half ahead. One whose work ran 5 ms (sent at
+    // 105, 7 ms before its target at 112) leaves the next tick 3 ms later free to draw for 120.
+    let period = Duration::from_micros(8_333);
+    assert!(permits(Some(ms(105)), Some(ms(112)), ms(120), ms(108), period));
+    // Not right on top of it, though.
+    assert!(!permits(Some(ms(105)), Some(ms(112)), ms(120), ms(105), period));
+    // Sent 12 ms ahead of a 16 ms refresh's target: the tick 6 ms later, 22 ms from its own
+    // target, may draw (half a refresh would have held it 2 ms more, past its chance).
+    assert!(permits(Some(ms(100)), Some(ms(112)), ms(128), ms(106), Duration::from_millis(16)));
 }
 
 #[test]

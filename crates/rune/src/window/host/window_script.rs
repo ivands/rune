@@ -158,7 +158,12 @@ impl super::Host {
             for line in &turn.lines { writeln!(out, "{line}").ok(); }
             out.flush().ok();
         }
-        if turn.ran && let Some(w) = &mut self.win { w.request_redraw(); }
+        // Replayed input steers the display link as the system's would (`note_input`): a scripted
+        // scroll paces like a hand's, not as ambient motion a thermal or ambient cap slows.
+        if turn.ran {
+            self.note_input(now);
+            if let Some(w) = &mut self.win { w.request_redraw(); }
+        }
     }
 }
 
