@@ -760,8 +760,11 @@ impl RuntimeCore {
         let scale = f64::from(self.env.scale * self.zoom());
         // Motion reduced mid-ease: a wheel's ease lands where it was going, at once.
         let land_wheels = !self.wheel_glides();
-        // The input clock a trackpad's resampled path is read at (`runtime/scroll/track.rs`).
-        let now = self.now_clock();
+        // The input clock a trackpad's resampled path is read at (`runtime/scroll/track.rs`):
+        // the frame's time on the display, less its usual lead, so each frame reads one display
+        // frame on from the last however late the main thread got to it.
+        let frame = dt > 0.0 && !catch_up;
+        let now = self.frame_clock();
         let mut moving = false;
         let lists = self.node_lists();
         for &i in &lists.scrolls {
@@ -835,7 +838,7 @@ impl RuntimeCore {
                     let before = st.offset;
                     curve.follow(st.offset);
                     // On whole device pixels, as a wheel's ease is (above).
-                    st.offset = scroll_wheel::on_grid_or_end(curve.value(now).clamp(0.0, st.max), st.max, scale);
+                    st.offset = scroll_wheel::on_grid_or_end(curve.step(now, frame).clamp(0.0, st.max), st.max, scale);
                     curve.applied(st.offset);
                     st.moved();
                     if (st.offset - before).abs() > 1e-6 {

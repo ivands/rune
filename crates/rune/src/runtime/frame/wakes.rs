@@ -20,6 +20,30 @@ impl RuntimeCore {
         self.now_clock()
     }
 
+    /// The display link's target for the frame underway (its time on the display), in clock
+    /// seconds: `None` headless or for a frame drawn at once.
+    pub(crate) fn display_target(&self) -> Option<f64> {
+        self.wall_start.zip(self.frame.frame_target()).map(|(start, t)| t.saturating_duration_since(start).as_secs_f64())
+    }
+
+    /// The frame's clock, as [`Tx::frame_clock`] gives it: its time on the display less how far
+    /// ahead of the main thread that usually is (`runtime/scroll/track.rs`), so it steps by one
+    /// display frame from frame to frame; [`Self::now_clock`] headless.
+    pub(crate) fn frame_clock(&self) -> f64 {
+        self.scroll.track_clock.read(self.display_target(), self.now_clock())
+    }
+
+    /// [`Tx::frame_clock`] and [`Tx::input_clock`] as seconds from the clock a `Tx` is made with
+    /// (0: that clock itself, headless or with no event time).
+    pub(crate) fn clock_offsets(&self) -> [f32; 2] {
+        if self.wall_start.is_none() {
+            return [0.0, 0.0];
+        }
+        let clock = self.polled_at();
+        let input = crate::input::time::current().map_or(0.0, |_| (self.input_clock() - clock) as f32);
+        [(self.frame_clock() - clock) as f32, input]
+    }
+
     /// The window's size in its points and its scale. The view lays out in them over its zoom
     /// ([`Cx::zoom`]), at the scale times the zoom.
     pub fn set_viewport(&mut self, viewport: (f32, f32), scale: f32) {

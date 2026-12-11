@@ -36,6 +36,8 @@ pub(crate) struct ScrollTables {
     wheel_glide: bool,
     /// Optional override for window points scrolled per mouse-wheel line/notch (`None` = platform default).
     wheel_line: Option<f32>,
+    /// The time each frame reads trackpad paths at (`runtime/scroll/track.rs`).
+    pub(in crate::runtime) track_clock: super::track::FrameInputClock,
 }
 
 impl ScrollTables {
@@ -52,6 +54,7 @@ impl ScrollTables {
             wheel_lock: Default::default(),
             wheel_glide: true,
             wheel_line: None,
+            track_clock: Default::default(),
         }
     }
 

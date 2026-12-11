@@ -120,6 +120,9 @@ pub struct Tx {
     pub(crate) live_only: bool,
     /// `Tx::clock`.
     pub(crate) clock: f64,
+    /// `Tx::frame_clock` and `Tx::input_clock`, as seconds from [`Self::clock`] (0 for
+    /// either: the clock itself), small enough for `f32`, and `Tx` stays small.
+    pub(crate) clock_offsets: [f32; 2],
     /// `Tx::scale` (0 when unset on `Tx::default()`, which reads as 1.0).
     pub(crate) scale: f32,
     /// Requests few handlers make, boxed the first time one is asked for ([`Tx::cold_mut`]).
@@ -308,6 +311,22 @@ impl Tx {
     /// 0 for a `Tx` no runtime made.
     pub fn clock(&self) -> f64 {
         self.clock
+    }
+
+    /// The frame's time on the display, on [`Self::clock`]'s clock less how far ahead of the
+    /// main thread it usually is: it steps by exactly one display frame from one frame's `poll`
+    /// to the next, however late the main thread reached each. Motion an app steps itself in
+    /// `poll` (a carousel's own momentum) moves evenly read at it, as Rune's own scrolling is.
+    /// [`Self::clock`] headless, or where the display gives no time.
+    pub fn frame_clock(&self) -> f64 {
+        self.clock + f64::from(self.clock_offsets[0])
+    }
+
+    /// When the input event being handled happened, on [`Self::frame_clock`]'s clock (on macOS
+    /// the event's own hardware timestamp): to resample a gesture an app moves itself, as Rune
+    /// resamples a trackpad's scroll. [`Self::clock`] with no event or no time for it.
+    pub fn input_clock(&self) -> f64 {
+        self.clock + f64::from(self.clock_offsets[1])
     }
 
     /// The window's display scale in device pixels per view point (matching

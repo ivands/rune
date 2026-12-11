@@ -291,6 +291,9 @@ impl RuntimeCore {
         self.motion.clear_landing_holds();
         // `RUNE_LOOP_CHECK=1`: the frame that runs instead of a checked step samples at its clock.
         self.clock = self.paint.take_cycle_check_clock().unwrap_or_else(|| self.wall_clock().unwrap_or(self.clock + elapsed));
+        // The frame's own clock (`Tx::frame_clock`, a trackpad's resampled path) takes it in.
+        let (target, now) = (self.display_target(), self.now_clock());
+        self.scroll.track_clock.frame(target, now);
         if self.wall_start.is_none() {
             crate::video::headless_frame(self.clock);
             // Fake recorders publish this frame's level to bound meters, drawn this frame.
